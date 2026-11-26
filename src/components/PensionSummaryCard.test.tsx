@@ -21,6 +21,7 @@ describe('PensionSummaryCard', () => {
     nationalInsurance: 5000,
     employerPension: 3000,
     totalPensionPot: 6000,
+    pensionTaxSaving: 1038.66,
     netAnnualIncome: 45000,
     netMonthlyIncome: 3750,
     netWeeklyIncome: 865,
@@ -75,5 +76,12 @@ describe('PensionSummaryCard', () => {
     // Click Low
     fireEvent.click(lowButton);
     expect((rateInput as HTMLInputElement).value).toBe('2');
+  });
+
+  it('displays exact pensionTaxSaving from calculation result', () => {
+    const { container } = render(
+      <PensionSummaryCard result={mockResult} pensionContributionAnnual={3000} />
+    );
+    expect(container.textContent).toContain('£1,038.66');
   });
 });

@@ -3,6 +3,7 @@ import {
   calculate,
   parseTaxCode,
   type TaxRegion,
+  type TaxYear,
   type CalculationInput,
   type CalculationResult,
   type PostTaxDeduction,
@@ -57,6 +58,7 @@ export default function App() {
   const [militaryPension, setMilitaryPension] = useState(initialUrlState.militaryPension);
   const [hasMilitaryPension, setHasMilitaryPension] = useState(initialUrlState.hasMilitaryPension);
   const [taxRegion, setTaxRegion] = useState<TaxRegion>(initialUrlState.taxRegion);
+  const [taxYear, setTaxYear] = useState<TaxYear>(initialUrlState.taxYear);
   const [postTaxDeductions, setPostTaxDeductions] = useState<{
     id: number;
     name: string;
@@ -149,10 +151,11 @@ export default function App() {
       militaryPension: hasMilitaryPension ? sanitizeNumber(militaryPension) : 0,
       postTaxDeductions: parsedPostTaxDeductions,
       taxRegion,
+      taxYear,
       employmentTaxCode,
       militaryPensionTaxCode: hasMilitaryPension ? militaryPensionTaxCode : '',
     }),
-    [annualSalary, salarySacrificeInput.annualValue, pensionContributionInput.annualValue, employerPension, militaryPension, hasMilitaryPension, parsedPostTaxDeductions, taxRegion, employmentTaxCode, militaryPensionTaxCode]
+    [annualSalary, salarySacrificeInput.annualValue, pensionContributionInput.annualValue, employerPension, militaryPension, hasMilitaryPension, parsedPostTaxDeductions, taxRegion, taxYear, employmentTaxCode, militaryPensionTaxCode]
   );
 
   const result: CalculationResult = useMemo(
@@ -170,10 +173,11 @@ export default function App() {
     militaryPension,
     hasMilitaryPension,
     taxRegion,
+    taxYear,
     employmentTaxCode,
     militaryPensionTaxCode,
     postTaxDeductions: postTaxDeductions.map((d) => ({ name: d.name, amount: d.amount })),
-  }), [annualSalary, salarySacrificeInput.annualValue, pensionContributionInput.annualValue, employerPension, militaryPension, hasMilitaryPension, taxRegion, employmentTaxCode, militaryPensionTaxCode, postTaxDeductions]);
+  }), [annualSalary, salarySacrificeInput.annualValue, pensionContributionInput.annualValue, employerPension, militaryPension, hasMilitaryPension, taxRegion, taxYear, employmentTaxCode, militaryPensionTaxCode, postTaxDeductions]);
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -184,8 +188,6 @@ export default function App() {
     return () => clearTimeout(timeout);
   }, [urlPayload]);
 
-  const totalGross = sanitizeNumber(annualSalary) + (hasMilitaryPension ? sanitizeNumber(militaryPension) : 0);
-
   return (
     <>
       <div className="bg-pattern" />
@@ -195,7 +197,7 @@ export default function App() {
       <ThemeToggle isDark={isDark} onToggle={toggle} />
 
       <div className="app-container" data-region={taxRegion}>
-        <Header />
+        <Header taxYear={taxYear} onTaxYearChange={setTaxYear} />
 
         <div className="main-grid">
           {/* LEFT: Inputs */}
@@ -210,6 +212,7 @@ export default function App() {
               militaryPensionTaxCode={militaryPensionTaxCode}
               onMilitaryPensionTaxCodeChange={setMilitaryPensionTaxCode}
               milTaxCodeInfo={milTaxCodeInfo}
+              taxRegion={taxRegion}
             />
 
             <IncomeCard
@@ -282,7 +285,6 @@ export default function App() {
                 hasMilitaryPension={hasMilitaryPension}
                 showMonthly={plTableShowMonthly}
                 onShowMonthlyChange={setPlTableShowMonthly}
-                totalGross={totalGross}
               />
               <EffectiveRatesCard result={result} />
             </div>
@@ -323,7 +325,7 @@ export default function App() {
           </div>
         </div>
 
-        <Footer />
+        <Footer taxYear={taxYear} />
       </div>
 
       <MobileSummaryBar netAnnualIncome={result.netAnnualIncome} />

@@ -1,4 +1,11 @@
-import { formatCurrency, type TaxCodeInfo } from '../taxEngine';
+import {
+  formatCurrency,
+  formatPercent,
+  getEffectiveRegion,
+  getFlatRate,
+  type TaxCodeInfo,
+  type TaxRegion,
+} from '../taxEngine';
 
 export function TaxCodeInput({
   id,
@@ -6,16 +13,18 @@ export function TaxCodeInput({
   value,
   onChange,
   info,
+  taxRegion = 'scottish',
   placeholder,
   emptyHint,
   invalidExamples,
-  maxLength = 10,
+  maxLength = 12,
 }: {
   id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
   info: TaxCodeInfo | null;
+  taxRegion?: TaxRegion;
   placeholder: string;
   emptyHint: React.ReactNode;
   invalidExamples: string;
@@ -23,6 +32,7 @@ export function TaxCodeInput({
 }) {
   const isValid = value && info?.isValid;
   const isInvalid = value && info && !info.isValid;
+  const effectiveRegion = info ? getEffectiveRegion(info, taxRegion) : taxRegion;
 
   return (
     <div className="input-group">
@@ -46,12 +56,14 @@ export function TaxCodeInput({
       </div>
       {isValid && info && (
         <p className="input-hint tax-code-hint valid">
-          {info.isScottish ? 'Scottish ' : ''}
+          {info.isScottish ? 'Scottish ' : info.isWelsh ? 'Welsh ' : ''}
           {info.type === 'cumulative' && `Personal allowance: ${formatCurrency(info.personalAllowance)}`}
           {info.type === 'K' && `K code: adds ${formatCurrency(info.kAdjustment)} to taxable income`}
           {info.type === 'NT' && 'No tax deducted'}
           {info.type === '0T' && 'Zero personal allowance'}
-          {(info.type === 'BR' || info.type === 'D0' || info.type === 'D1' || info.type === 'D2' || info.type === 'D3') && `Flat rate: ${info.type}`}
+          {(info.type === 'BR' || info.type === 'D0' || info.type === 'D1' || info.type === 'D2' || info.type === 'D3') &&
+            `Flat rate: ${info.type} (${formatPercent(getFlatRate(info.type, effectiveRegion))})`}
+          {info.isNonCumulative && ' (non-cumulative)'}
         </p>
       )}
       {isInvalid && (

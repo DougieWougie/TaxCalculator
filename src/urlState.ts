@@ -1,5 +1,5 @@
 import { sanitizeNumber } from './sanitize';
-import type { TaxRegion } from './taxEngine';
+import type { TaxRegion, TaxYear } from './taxEngine';
 
 export interface UrlStatePayload {
   annualSalary: string;
@@ -9,6 +9,7 @@ export interface UrlStatePayload {
   militaryPension: string;
   hasMilitaryPension: boolean;
   taxRegion: TaxRegion;
+  taxYear: TaxYear;
   employmentTaxCode: string;
   militaryPensionTaxCode: string;
   postTaxDeductions: { name: string; amount: string }[];
@@ -22,6 +23,7 @@ export const DEFAULTS: UrlStatePayload = {
   militaryPension: '0',
   hasMilitaryPension: false,
   taxRegion: 'scottish',
+  taxYear: '2026-27',
   employmentTaxCode: '',
   militaryPensionTaxCode: '',
   postTaxDeductions: [],
@@ -98,6 +100,10 @@ export function encodeInput(input: UrlStatePayload): URLSearchParams {
     params.set('r', input.taxRegion === 'english' ? 'e' : 's');
   }
 
+  if (input.taxYear !== DEFAULTS.taxYear) {
+    params.set('ty', input.taxYear === '2025-26' ? '2526' : '2627');
+  }
+
   const empCode = input.employmentTaxCode.trim();
   if (empCode) params.set('ec', empCode);
 
@@ -139,6 +145,10 @@ export function decodeInput(search: string | URLSearchParams): UrlStatePayload {
   const r = params.get('r');
   if (r === 'e') out.taxRegion = 'english';
   else if (r === 's') out.taxRegion = 'scottish';
+
+  const ty = params.get('ty');
+  if (ty === '2526') out.taxYear = '2025-26';
+  else if (ty === '2627') out.taxYear = '2026-27';
 
   const ec = params.get('ec');
   if (ec !== null) out.employmentTaxCode = sanitizeTaxCode(ec);

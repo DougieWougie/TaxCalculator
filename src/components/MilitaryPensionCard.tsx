@@ -1,5 +1,5 @@
 import { Award } from 'lucide-react';
-import type { TaxCodeInfo } from '../taxEngine';
+import type { TaxCodeInfo, TaxRegion } from '../taxEngine';
 import { TaxCodeInput } from './TaxCodeInput';
 
 export function MilitaryPensionCard({
@@ -10,6 +10,7 @@ export function MilitaryPensionCard({
   militaryPensionTaxCode,
   onMilitaryPensionTaxCodeChange,
   milTaxCodeInfo,
+  taxRegion = 'scottish',
 }: {
   hasMilitaryPension: boolean;
   onHasMilitaryPensionChange: (value: boolean) => void;
@@ -18,6 +19,7 @@ export function MilitaryPensionCard({
   militaryPensionTaxCode: string;
   onMilitaryPensionTaxCodeChange: (value: string) => void;
   milTaxCodeInfo: TaxCodeInfo | null;
+  taxRegion?: TaxRegion;
 }) {
   return (
     <div className="card" style={{ animationDelay: '0.15s' }}>
@@ -78,9 +80,10 @@ export function MilitaryPensionCard({
             value={militaryPensionTaxCode}
             onChange={onMilitaryPensionTaxCodeChange}
             info={milTaxCodeInfo}
+            taxRegion={taxRegion}
             placeholder="e.g. BR"
             emptyHint="Leave blank to calculate tax at marginal rates"
-            invalidExamples="1257L, BR, D0, NT"
+            invalidExamples="1257L, BR, SBR, D0, NT"
           />
         </>
       )}

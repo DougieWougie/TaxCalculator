@@ -68,11 +68,15 @@ export function useScenario(currentInput: CalculationInput, currentResult: Calcu
   const applySacrifice = useCallback(
     (amount: number) => {
       if (!baseline) return;
+      const maxOtherSacrifice = Math.max(
+        0,
+        baseline.input.annualSalary - baseline.input.pensionContribution
+      );
       setScenarioInput({
         ...baseline.input,
         salarySacrifice: Math.min(
           baseline.input.salarySacrifice + amount,
-          baseline.input.annualSalary
+          maxOtherSacrifice
         ),
       });
     },

@@ -20,8 +20,8 @@ export function PostTaxDeductionsSummaryCard({ result }: { result: CalculationRe
             </tr>
           </thead>
           <tbody>
-            {result.postTaxDeductions.filter((d) => d.amount > 0).map((d) => (
-              <tr key={d.name}>
+            {result.postTaxDeductions.filter((d) => d.amount > 0).map((d, i) => (
+              <tr key={`${i}-${d.name}`}>
                 <td className="band-name">{d.name}</td>
                 <td>{formatCurrency(d.amount)}</td>
                 <td>{formatCurrency(d.amount / 12)}</td>

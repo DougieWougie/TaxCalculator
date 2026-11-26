@@ -1,8 +1,10 @@
-export function Footer() {
+import type { TaxYear } from '../taxEngine';
+
+export function Footer({ taxYear = '2026-27' }: { taxYear?: TaxYear }) {
   return (
     <footer className="footer">
       <p>
-        Tax Year 2025–26 rates. This calculator is for guidance only and does not constitute financial advice.
+        Tax Year {taxYear.replace('-', '–')} rates. This calculator is for guidance only and does not constitute financial advice.
       </p>
       <p style={{ marginTop: '0.5rem' }}>
         Sources:{' '}

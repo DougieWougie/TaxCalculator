@@ -37,7 +37,8 @@ export function ScenarioComparison({
 
   const formatDelta = (value: number, isCurrency: boolean, invertSign: boolean = false) => {
     const displayValue = invertSign ? -value : value;
-    if (Math.abs(value) < 0.005) return { text: '\u2014', className: 'delta-neutral' };
+    const threshold = isCurrency ? 0.005 : 0.0005;
+    if (Math.abs(value) < threshold) return { text: '\u2014', className: 'delta-neutral' };
     const sign = displayValue > 0 ? '+' : '';
     const formatted = isCurrency ? formatCurrency(Math.abs(displayValue)) : formatPercent(Math.abs(displayValue));
     const text = displayValue >= 0 ? `${sign}${formatted}` : `\u2212${formatted}`;

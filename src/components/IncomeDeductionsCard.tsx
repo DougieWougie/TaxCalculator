@@ -8,17 +8,24 @@ export function IncomeDeductionsCard({
   hasMilitaryPension,
   showMonthly,
   onShowMonthlyChange,
-  totalGross,
 }: {
   result: CalculationResult;
   hasMilitaryPension: boolean;
   showMonthly: boolean;
   onShowMonthlyChange: (isMonthly: boolean) => void;
-  totalGross: number;
 }) {
-  const totalIncome = result.grossSalary + (hasMilitaryPension ? result.militaryPension : 0);
+  const showMilitary = hasMilitaryPension && result.militaryPension > 0;
+  const totalIncome = result.grossSalary + (showMilitary ? result.militaryPension : 0);
   const totalDeductions =
     result.incomeTax + result.nationalInsurance + result.totalSalarySacrifice + result.totalPostTaxDeductions;
+
+  const netMilitaryRaw = showMilitary ? result.militaryPension - result.militaryPensionTax : 0;
+  const netEmploymentBeforePostTax =
+    result.grossSalary - result.employmentIncomeTax - result.nationalInsurance - result.totalSalarySacrifice;
+  const postTaxFromEmployment = Math.min(netEmploymentBeforePostTax, result.totalPostTaxDeductions);
+  const postTaxFromMilitary = result.totalPostTaxDeductions - postTaxFromEmployment;
+  const netSalaryForBar = Math.max(0, netEmploymentBeforePostTax - postTaxFromEmployment);
+  const netMilitaryForBar = Math.max(0, netMilitaryRaw - postTaxFromMilitary);
 
   return (
     <div className="card" style={{ animationDelay: '0.15s' }}>
@@ -115,17 +122,23 @@ export function IncomeDeductionsCard({
 
       <div style={{ marginTop: '1.25rem' }}>
         <div className="bar-chart">
-          <BarRow label="Take Home" value={result.netAnnualIncome} total={totalGross} className="take-home" />
-          <BarRow label="Income Tax" value={result.incomeTax} total={totalGross} className="tax" />
-          <BarRow label="NI" value={result.nationalInsurance} total={totalGross} className="ni" />
+          {showMilitary ? (
+            <>
+              {result.grossSalary > 0 && (
+                <BarRow label="Salary (net)" value={netSalaryForBar} total={totalIncome} className="take-home" />
+              )}
+              <BarRow label="Military (net)" value={netMilitaryForBar} total={totalIncome} className="military" />
+            </>
+          ) : (
+            <BarRow label="Take Home" value={result.netAnnualIncome} total={totalIncome} className="take-home" />
+          )}
+          <BarRow label="Income Tax" value={result.incomeTax} total={totalIncome} className="tax" />
+          <BarRow label="NI" value={result.nationalInsurance} total={totalIncome} className="ni" />
           {result.totalSalarySacrifice > 0 && (
-            <BarRow label="Sacrifice" value={result.totalSalarySacrifice} total={totalGross} className="sacrifice" />
+            <BarRow label="Sacrifice" value={result.totalSalarySacrifice} total={totalIncome} className="sacrifice" />
           )}
           {result.totalPostTaxDeductions > 0 && (
-            <BarRow label="Post-Tax" value={result.totalPostTaxDeductions} total={totalGross} className="post-tax" />
-          )}
-          {hasMilitaryPension && result.militaryPension > 0 && (
-            <BarRow label="Military (net)" value={result.militaryPension - result.militaryPensionTax} total={totalGross} className="military" />
+            <BarRow label="Post-Tax" value={result.totalPostTaxDeductions} total={totalIncome} className="post-tax" />
           )}
         </div>
       </div>

@@ -167,11 +167,12 @@ export function IncomeCard({
         value={employmentTaxCode}
         onChange={onEmploymentTaxCodeChange}
         info={empTaxCodeInfo}
+        taxRegion={taxRegion}
         placeholder="e.g. 1257L"
         emptyHint={
           <>Leave blank to use standard {taxRegion === 'scottish' ? 'Scottish' : 'English'} rates with calculated personal allowance</>
         }
-        invalidExamples="1257L, S1257L, BR, K100, 0T, NT"
+        invalidExamples="1257L, S1257L, C1257L, BR, K100, 0T, NT, 1257L M1"
       />
     </div>
   );

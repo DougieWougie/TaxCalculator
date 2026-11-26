@@ -233,6 +233,36 @@ body {
   color: var(--accent);
 }
 
+.tax-year-toggle {
+  display: inline-flex;
+  border-radius: 9999px;
+  padding: 2px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+}
+
+.tax-year-btn {
+  padding: 0.2rem 0.65rem;
+  border: none;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.tax-year-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.tax-year-btn:not(.active):hover {
+  color: var(--text-primary);
+}
+
 .header-meta {
   display: inline-flex;
   align-items: center;

@@ -1,6 +1,6 @@
 /**
  * UK Ex-Military Pension & Salary Tax Calculation Engine
- * Tax Year 2025-26
+ * Tax Years 2025-26 & 2026-27
  *
  * Sources:
  * - Scottish rates: gov.scot/publications/scottish-income-tax-rates-and-bands
@@ -9,6 +9,7 @@
  */
 
 export type TaxRegion = 'scottish' | 'english';
+export type TaxYear = '2025-26' | '2026-27';
 
 export interface TaxBand {
   name: string;
@@ -54,74 +55,110 @@ export interface TaxCodeInfo {
   type: TaxCodeType;
   personalAllowance: number;   // PA granted by this code
   kAdjustment: number;         // Extra income added for K codes
-  isScottish: boolean;         // S prefix detected
+  isScottish: boolean;         // S prefix (or Scottish-only D2/D3) detected
+  isWelsh: boolean;            // C prefix detected
+  isNonCumulative: boolean;    // W1 / M1 / X emergency indicator detected
   isValid: boolean;
 }
 
 /**
  * Parse a UK tax code string into structured info.
  *
- * Examples: 1257L, S1257L, BR, SBR, D0, SD1, K100, 0T, NT, S1100M
+ * Examples: 1257L, S1257L, C1257L, BR, SBR, D0, SD1, SD2, K100, 0T, NT, 1257L W1, 1257LM1, 1257LX
  */
 export function parseTaxCode(code: string): TaxCodeInfo {
-  const raw = code.trim().toUpperCase();
+  const raw = code.trim().toUpperCase().replace(/\s+/g, ' ');
   const invalid: TaxCodeInfo = {
-    raw, type: 'cumulative', personalAllowance: 0,
-    kAdjustment: 0, isScottish: false, isValid: false,
+    raw,
+    type: 'cumulative',
+    personalAllowance: 0,
+    kAdjustment: 0,
+    isScottish: false,
+    isWelsh: false,
+    isNonCumulative: false,
+    isValid: false,
   };
 
   if (!raw) return invalid;
 
-  // Strip S (Scottish) or C (Welsh) prefix
+  // Strip trailing non-cumulative (Week 1 / Month 1) indicators: W1, M1, W1/M1, W1M1, X
   let stripped = raw;
+  let isNonCumulative = false;
+  const nonCumMatch = stripped.match(/^(.*?)\s*(?:W1\s*\/?\s*M1|M1\s*\/?\s*W1|W1|M1|X)$/);
+  if (nonCumMatch && nonCumMatch[1]) {
+    stripped = nonCumMatch[1].trim();
+    isNonCumulative = true;
+  }
+
+  // Collapse any remaining spaces (e.g. "S 1257L" -> "S1257L")
+  stripped = stripped.replace(/\s+/g, '');
+  if (!stripped) return invalid;
+
+  // Strip S (Scottish) or C (Welsh) prefix
   let isScottish = false;
+  let isWelsh = false;
   if (stripped.startsWith('S')) {
     isScottish = true;
     stripped = stripped.slice(1);
   } else if (stripped.startsWith('C')) {
+    isWelsh = true;
     stripped = stripped.slice(1);
   }
 
   // Flat-rate codes
   if (stripped === 'NT') {
-    return { raw, type: 'NT', personalAllowance: 0, kAdjustment: 0, isScottish, isValid: true };
+    if (isScottish || isWelsh) return invalid; // HMRC NT has no regional prefix
+    return { raw, type: 'NT', personalAllowance: 0, kAdjustment: 0, isScottish: false, isWelsh: false, isNonCumulative, isValid: true };
   }
   if (stripped === 'BR') {
-    return { raw, type: 'BR', personalAllowance: 0, kAdjustment: 0, isScottish, isValid: true };
+    return { raw, type: 'BR', personalAllowance: 0, kAdjustment: 0, isScottish, isWelsh, isNonCumulative, isValid: true };
   }
   if (stripped === 'D0') {
-    return { raw, type: 'D0', personalAllowance: 0, kAdjustment: 0, isScottish, isValid: true };
+    return { raw, type: 'D0', personalAllowance: 0, kAdjustment: 0, isScottish, isWelsh, isNonCumulative, isValid: true };
   }
   if (stripped === 'D1') {
-    return { raw, type: 'D1', personalAllowance: 0, kAdjustment: 0, isScottish, isValid: true };
+    return { raw, type: 'D1', personalAllowance: 0, kAdjustment: 0, isScottish, isWelsh, isNonCumulative, isValid: true };
   }
+  // D2 (45% Advanced) and D3 (48% Top) exist only in Scotland — never in Wales/rUK
   if (stripped === 'D2') {
-    return { raw, type: 'D2', personalAllowance: 0, kAdjustment: 0, isScottish, isValid: true };
+    if (isWelsh) return invalid;
+    return { raw, type: 'D2', personalAllowance: 0, kAdjustment: 0, isScottish: true, isWelsh: false, isNonCumulative, isValid: true };
   }
   if (stripped === 'D3') {
-    return { raw, type: 'D3', personalAllowance: 0, kAdjustment: 0, isScottish, isValid: true };
+    if (isWelsh) return invalid;
+    return { raw, type: 'D3', personalAllowance: 0, kAdjustment: 0, isScottish: true, isWelsh: false, isNonCumulative, isValid: true };
   }
   if (stripped === '0T') {
-    return { raw, type: '0T', personalAllowance: 0, kAdjustment: 0, isScottish, isValid: true };
+    return { raw, type: '0T', personalAllowance: 0, kAdjustment: 0, isScottish, isWelsh, isNonCumulative, isValid: true };
   }
 
   // K code: K followed by digits
   const kMatch = stripped.match(/^K(\d+)$/);
   if (kMatch) {
     return {
-      raw, type: 'K', personalAllowance: 0,
+      raw,
+      type: 'K',
+      personalAllowance: 0,
       kAdjustment: parseInt(kMatch[1], 10) * 10,
-      isScottish, isValid: true,
+      isScottish,
+      isWelsh,
+      isNonCumulative,
+      isValid: true,
     };
   }
 
-  // Standard cumulative code: digits followed by a letter (L, M, N, T)
-  const stdMatch = stripped.match(/^(\d+)[LMNT]$/);
+  // Standard cumulative code: digits followed by a suffix letter (L, M, N, T, Y)
+  const stdMatch = stripped.match(/^(\d+)[LMNTY]$/);
   if (stdMatch) {
     return {
-      raw, type: 'cumulative',
+      raw,
+      type: 'cumulative',
       personalAllowance: parseInt(stdMatch[1], 10) * 10,
-      kAdjustment: 0, isScottish, isValid: true,
+      kAdjustment: 0,
+      isScottish,
+      isWelsh,
+      isNonCumulative,
+      isValid: true,
     };
   }
 
@@ -129,19 +166,31 @@ export function parseTaxCode(code: string): TaxCodeInfo {
 }
 
 /**
+ * Resolve the effective tax region for a parsed tax code:
+ * - 'S' prefix (or D2/D3) forces Scottish bands/rates
+ * - 'C' prefix (Welsh) forces English/Welsh/NI bands/rates
+ * - Unprefixed codes fall back to the selected UI region
+ */
+export function getEffectiveRegion(code: TaxCodeInfo, fallbackRegion: TaxRegion): TaxRegion {
+  if (code.isScottish) return 'scottish';
+  if (code.isWelsh) return 'english';
+  return fallbackRegion;
+}
+
+/**
  * Get the flat rate for a flat-rate tax code.
  * Returns the single rate at which ALL income is taxed.
  */
-function getFlatRate(type: TaxCodeType, region: TaxRegion): number {
+export function getFlatRate(type: TaxCodeType, region: TaxRegion): number {
   if (type === 'NT') return 0;
+  if (type === 'D2') return 0.45; // Scottish advanced rate
+  if (type === 'D3') return 0.48; // Scottish top rate
 
   if (region === 'scottish') {
     switch (type) {
       case 'BR': return 0.20;  // Scottish basic
       case 'D0': return 0.21;  // Scottish intermediate
       case 'D1': return 0.42;  // Scottish higher
-      case 'D2': return 0.45;  // Scottish advanced
-      case 'D3': return 0.48;  // Scottish top
       default: return 0;
     }
   }
@@ -155,6 +204,17 @@ function getFlatRate(type: TaxCodeType, region: TaxRegion): number {
   }
 }
 
+function isFlatRateCode(code: TaxCodeInfo): boolean {
+  return (
+    code.type === 'NT' ||
+    code.type === 'BR' ||
+    code.type === 'D0' ||
+    code.type === 'D1' ||
+    code.type === 'D2' ||
+    code.type === 'D3'
+  );
+}
+
 /**
  * Calculate income tax on a single income source using a parsed tax code.
  */
@@ -162,10 +222,11 @@ function calculateTaxWithCode(
   income: number,
   code: TaxCodeInfo,
   region: TaxRegion,
+  taxYear: TaxYear = '2025-26',
 ): { total: number; breakdown: TaxBreakdownBand[] } {
   if (income <= 0) return { total: 0, breakdown: [] };
 
-  const effectiveRegion = code.isScottish ? 'scottish' : region;
+  const effectiveRegion = getEffectiveRegion(code, region);
 
   // NT = no tax
   if (code.type === 'NT') {
@@ -173,8 +234,7 @@ function calculateTaxWithCode(
   }
 
   // Flat-rate codes (BR, D0, D1, D2, D3)
-  if (code.type === 'BR' || code.type === 'D0' || code.type === 'D1' ||
-      code.type === 'D2' || code.type === 'D3') {
+  if (isFlatRateCode(code)) {
     const rate = getFlatRate(code.type, effectiveRegion);
     const tax = income * rate;
     const label = `${code.type} Flat Rate`;
@@ -186,16 +246,16 @@ function calculateTaxWithCode(
   // This annual calculator does not implement the cap — accept it as a documented gap.
   if (code.type === 'K') {
     const adjustedIncome = income + code.kAdjustment;
-    return calculateIncomeTax(adjustedIncome, effectiveRegion, 0);
+    return calculateIncomeTax(adjustedIncome, effectiveRegion, 0, taxYear);
   }
 
   // 0T: zero personal allowance
   if (code.type === '0T') {
-    return calculateIncomeTax(income, effectiveRegion, 0);
+    return calculateIncomeTax(income, effectiveRegion, 0, taxYear);
   }
 
   // Cumulative (standard): use the PA from the code
-  return calculateIncomeTax(income, effectiveRegion, code.personalAllowance);
+  return calculateIncomeTax(income, effectiveRegion, code.personalAllowance, taxYear);
 }
 
 // --- End Tax Code Parsing ---
@@ -210,6 +270,7 @@ export interface CalculationInput {
   taxRegion: TaxRegion;
   employmentTaxCode: string;
   militaryPensionTaxCode: string;
+  taxYear?: TaxYear;
 }
 
 export interface CalculationResult {
@@ -229,9 +290,10 @@ export interface CalculationResult {
   totalDeductions: number;
   netAnnualIncome: number;
 
-  // Employer pension (informational — not deducted from employee pay)
+  // Employer pension & tax/NI saving from employee salary-sacrifice pension
   employerPension: number;
   totalPensionPot: number;
+  pensionTaxSaving: number;
 
   // Post-tax deductions
   postTaxDeductions: PostTaxDeduction[];
@@ -251,11 +313,11 @@ export interface CalculationResult {
   marginalTaxRate: number;
 }
 
-// Personal Allowance 2025-26
+// Personal Allowance (frozen at £12,570 for 2025-26 and 2026-27)
 export const BASE_PERSONAL_ALLOWANCE = 12_570;
 export const PA_TAPER_THRESHOLD = 100_000;
 
-// Scottish Income Tax Bands 2025-26 (excludes Personal Allowance — that's a threshold, not a band)
+// Scottish Income Tax Bands 2025-26 (published gross thresholds assuming standard PA; £125,140 assumes £0 PA)
 export const SCOTTISH_TAX_BANDS: TaxBand[] = [
   { name: 'Starter Rate',       threshold: 12_570,  upperBound: 15_397,   rate: 0.19 },
   { name: 'Basic Rate',         threshold: 15_397,  upperBound: 27_491,   rate: 0.20 },
@@ -265,14 +327,29 @@ export const SCOTTISH_TAX_BANDS: TaxBand[] = [
   { name: 'Top Rate',           threshold: 125_140, upperBound: Infinity, rate: 0.48 },
 ];
 
-// English/Welsh/NI Income Tax Bands 2025-26 (excludes Personal Allowance)
+// Scottish Income Tax Bands 2026-27 (Starter & Basic upper bounds increased; Higher+ frozen)
+export const SCOTTISH_TAX_BANDS_2026_27: TaxBand[] = [
+  { name: 'Starter Rate',       threshold: 12_570,  upperBound: 16_537,   rate: 0.19 },
+  { name: 'Basic Rate',         threshold: 16_537,  upperBound: 29_526,   rate: 0.20 },
+  { name: 'Intermediate Rate',  threshold: 29_526,  upperBound: 43_662,   rate: 0.21 },
+  { name: 'Higher Rate',        threshold: 43_662,  upperBound: 75_000,   rate: 0.42 },
+  { name: 'Advanced Rate',      threshold: 75_000,  upperBound: 125_140,  rate: 0.45 },
+  { name: 'Top Rate',           threshold: 125_140, upperBound: Infinity, rate: 0.48 },
+];
+
+// English/Welsh/NI Income Tax Bands (identical for 2025-26 and 2026-27)
 export const ENGLISH_TAX_BANDS: TaxBand[] = [
   { name: 'Basic Rate',         threshold: 12_570,  upperBound: 50_270,   rate: 0.20 },
   { name: 'Higher Rate',        threshold: 50_270,  upperBound: 125_140,  rate: 0.40 },
   { name: 'Additional Rate',    threshold: 125_140, upperBound: Infinity, rate: 0.45 },
 ];
 
-// Employee National Insurance Bands 2025-26 (Class 1)
+export function getBaseTaxBands(region: TaxRegion, taxYear: TaxYear = '2025-26'): TaxBand[] {
+  if (region === 'english') return ENGLISH_TAX_BANDS;
+  return taxYear === '2026-27' ? SCOTTISH_TAX_BANDS_2026_27 : SCOTTISH_TAX_BANDS;
+}
+
+// Employee National Insurance Bands 2025-26 & 2026-27 (Class 1 Category A)
 const NI_BANDS: { name: string; threshold: number; upperBound: number; rate: number }[] = [
   { name: 'Below Primary Threshold', threshold: 0,      upperBound: 12_570,   rate: 0    },
   { name: 'Main Rate',               threshold: 12_570, upperBound: 50_270,   rate: 0.08 },
@@ -288,44 +365,61 @@ function calculatePersonalAllowance(totalIncome: number): number {
   return Math.max(0, BASE_PERSONAL_ALLOWANCE - reduction);
 }
 
-// Gross income at which the PA is fully tapered away; also the fixed statutory
-// threshold for the English additional rate and Scottish top rate.
+// Gross income at which the PA is fully tapered away; also the statutory
+// taxable-income Higher/Advanced Rate Limit (£125,140 above PA).
 const PA_TAPER_END = 125_140;
 
 /**
- * Build the effective tax bands for a given region and personal allowance.
- * Returns a new array; does not mutate the exported band constants.
+ * Build the effective gross-income tax bands for a given region, personal allowance,
+ * and tax year. Returns a new array; does not mutate exported band constants.
  *
- * The published band boundaries assume the full PA. Band widths are fixed in
- * *taxable* income, so when the PA differs (taper, 0T/K codes) every boundary
- * shifts with it — except £125,140, which is fixed in law.
+ * Statutory UK tax bands are fixed slices of *taxable* income (income above PA).
+ * In published tables, boundaries below £125,140 include the £12,570 standard PA,
+ * whereas £125,140 is already a pure taxable-income limit (since PA is £0 at £125,140).
+ * Converting each published boundary to taxable income and adding `personalAllowance`
+ * preserves exact statutory widths for all tapered, untapered, 0T, K, and custom L codes.
  */
-function buildTaxBands(region: TaxRegion, personalAllowance: number): TaxBand[] {
-  const base = region === 'scottish' ? SCOTTISH_TAX_BANDS : ENGLISH_TAX_BANDS;
-  const shift = BASE_PERSONAL_ALLOWANCE - personalAllowance;
-  const adjust = (bound: number) => (bound >= PA_TAPER_END ? bound : bound - shift);
+function buildTaxBands(
+  region: TaxRegion,
+  personalAllowance: number,
+  taxYear: TaxYear = '2025-26',
+): TaxBand[] {
+  const base = getBaseTaxBands(region, taxYear);
+  const toTaxableBound = (bound: number) => {
+    if (bound === Infinity) return Infinity;
+    return bound >= PA_TAPER_END ? bound : bound - BASE_PERSONAL_ALLOWANCE;
+  };
   return base.map((band) => ({
     ...band,
-    threshold: adjust(band.threshold),
-    upperBound: adjust(band.upperBound),
+    threshold: toTaxableBound(band.threshold) + personalAllowance,
+    upperBound: toTaxableBound(band.upperBound) + personalAllowance,
   }));
 }
 
-function calculateIncomeTax(
-  income: number,
+/**
+ * Calculate tax on a slice of taxable income [taxableOffset, taxableOffset + taxableAmount]
+ * against the statutory 0-PA taxable bands.
+ */
+function calculateTaxableSlice(
+  taxableOffset: number,
+  taxableAmount: number,
   region: TaxRegion,
-  personalAllowance: number
+  taxYear: TaxYear = '2025-26',
 ): { total: number; breakdown: TaxBreakdownBand[] } {
-  if (income <= personalAllowance) return { total: 0, breakdown: [] };
+  if (taxableAmount <= 0) return { total: 0, breakdown: [] };
 
-  const bands = buildTaxBands(region, personalAllowance);
+  const bands = buildTaxBands(region, 0, taxYear);
+  const sliceStart = Math.max(0, taxableOffset);
+  const sliceEnd = sliceStart + taxableAmount;
 
   let totalTax = 0;
   const breakdown: TaxBreakdownBand[] = [];
 
   for (const band of bands) {
-    if (income <= band.threshold) break;
-    const taxableInBand = Math.min(income, band.upperBound) - band.threshold;
+    if (sliceEnd <= band.threshold) break;
+    if (sliceStart >= band.upperBound) continue;
+
+    const taxableInBand = Math.min(sliceEnd, band.upperBound) - Math.max(sliceStart, band.threshold);
     if (taxableInBand <= 0) continue;
 
     const tax = taxableInBand * band.rate;
@@ -339,6 +433,16 @@ function calculateIncomeTax(
   }
 
   return { total: totalTax, breakdown };
+}
+
+function calculateIncomeTax(
+  income: number,
+  region: TaxRegion,
+  personalAllowance: number,
+  taxYear: TaxYear = '2025-26',
+): { total: number; breakdown: TaxBreakdownBand[] } {
+  if (income <= personalAllowance) return { total: 0, breakdown: [] };
+  return calculateTaxableSlice(0, income - personalAllowance, region, taxYear);
 }
 
 function calculateNI(
@@ -366,25 +470,65 @@ function calculateNI(
   return { total: totalNI, breakdown };
 }
 
-function getMarginalTaxRate(totalIncome: number, region: TaxRegion): number {
-  const personalAllowance = calculatePersonalAllowance(totalIncome);
-  const bands = buildTaxBands(region, personalAllowance);
-
-  let marginalRate = 0;
+function getBandRateAtIncome(
+  income: number,
+  region: TaxRegion,
+  personalAllowance: number,
+  taxYear: TaxYear = '2025-26',
+): number {
+  if (income <= personalAllowance) return 0;
+  const bands = buildTaxBands(region, personalAllowance, taxYear);
   for (const band of bands) {
-    if (totalIncome > band.threshold && totalIncome <= band.upperBound) {
-      marginalRate = band.rate;
+    if (income > band.threshold && income <= band.upperBound) {
+      return band.rate;
     }
   }
+  return 0;
+}
 
-  // PA taper zone (£100k-£125,140): for every £2 earned over £100k, £1 of
-  // personal allowance is lost. Earning £1 more means paying the marginal rate
-  // on that £1 plus the marginal rate on £0.50 of lost PA = rate * 1.5.
-  if (totalIncome >= PA_TAPER_THRESHOLD && totalIncome <= 125_140) {
+function getMarginalTaxRate(
+  totalIncome: number,
+  region: TaxRegion,
+  taxYear: TaxYear = '2025-26',
+): number {
+  if (totalIncome <= 0) return 0;
+
+  // At or above £125,140 PA is completely tapered to £0, so there is no further PA loss
+  // and income sits in the Top / Additional Rate band.
+  if (totalIncome >= PA_TAPER_END) {
+    const bands = getBaseTaxBands(region, taxYear);
+    return bands[bands.length - 1].rate;
+  }
+
+  const personalAllowance = calculatePersonalAllowance(totalIncome);
+  let marginalRate = getBandRateAtIncome(totalIncome, region, personalAllowance, taxYear);
+
+  // PA taper zone (£100,000 < income < £125,140): for every £2 earned above £100k,
+  // £1 of PA is lost, giving an effective marginal rate of rate * 1.5.
+  if (totalIncome > PA_TAPER_THRESHOLD && totalIncome < PA_TAPER_END) {
     marginalRate = marginalRate * 1.5;
   }
 
   return marginalRate;
+}
+
+function getMarginalRateWithCode(
+  income: number,
+  code: TaxCodeInfo,
+  fallbackRegion: TaxRegion,
+  taxYear: TaxYear = '2025-26',
+): number {
+  if (income <= 0 && code.type !== 'K') return 0;
+  const effectiveRegion = getEffectiveRegion(code, fallbackRegion);
+  if (code.type === 'NT') return 0;
+  if (isFlatRateCode(code)) return getFlatRate(code.type, effectiveRegion);
+  if (code.type === 'K') {
+    return getBandRateAtIncome(income + code.kAdjustment, effectiveRegion, 0, taxYear);
+  }
+  if (code.type === '0T') {
+    return getBandRateAtIncome(income, effectiveRegion, 0, taxYear);
+  }
+  return getBandRateAtIncome(income, effectiveRegion, code.personalAllowance, taxYear);
 }
 
 /**
@@ -400,19 +544,14 @@ interface IncomeSource {
   niLiable: boolean;
 }
 
-function buildSources(input: CalculationInput): IncomeSource[] {
+function buildSources(input: CalculationInput, taxableEmploymentIncome: number): IncomeSource[] {
   const empCode = input.employmentTaxCode ? parseTaxCode(input.employmentTaxCode) : null;
   const milCode = input.militaryPensionTaxCode ? parseTaxCode(input.militaryPensionTaxCode) : null;
-
-  const employmentAmount = Math.max(
-    0,
-    input.annualSalary - input.salarySacrifice - input.pensionContribution,
-  );
 
   const sources: IncomeSource[] = [
     {
       label: 'employment',
-      amount: employmentAmount,
+      amount: taxableEmploymentIncome,
       code: empCode && empCode.isValid ? empCode : null,
       niLiable: true,
     },
@@ -471,51 +610,143 @@ export function calculate(input: CalculationInput): CalculationResult {
     militaryPension,
     postTaxDeductions,
     taxRegion,
+    taxYear = '2025-26',
   } = input;
 
-  const totalSalarySacrifice = salarySacrifice + pensionContribution;
-  const taxableEmploymentIncome = Math.max(0, annualSalary - totalSalarySacrifice);
+  // Clamp pre-tax salary sacrifice + pension to gross employment salary so
+  // employment deductions can never go negative or eat into military pension.
+  const clampedSalary = Math.max(0, annualSalary);
+  const effectiveOtherSacrifice = Math.min(clampedSalary, Math.max(0, salarySacrifice));
+  const effectivePension = Math.min(
+    Math.max(0, clampedSalary - effectiveOtherSacrifice),
+    Math.max(0, pensionContribution),
+  );
+  const totalSalarySacrifice = effectiveOtherSacrifice + effectivePension;
+  const taxableEmploymentIncome = clampedSalary - totalSalarySacrifice;
   const totalTaxableIncome = taxableEmploymentIncome + militaryPension;
 
-  const sources = buildSources(input);
+  const sources = buildSources(input, taxableEmploymentIncome);
   const usingTaxCodes = sources.some((s) => s.code !== null);
 
-  // Personal allowance is tapered against total taxable income.
-  const personalAllowance = calculatePersonalAllowance(totalTaxableIncome);
-
-  // --- Income tax: per-source calculation ---
-  // Every source gets a slice of one combined default calculation (single PA,
-  // sources stacked in order — employment fills the lower bands, military on
-  // top). A source with a tax code overrides its slice with the code-based
-  // calculation, so a codeless military pension alongside a coded employment
-  // is taxed at marginal rates above employment income rather than being
-  // granted a second personal allowance.
-  const combined = calculateIncomeTax(totalTaxableIncome, taxRegion, personalAllowance);
-  let paRemaining = personalAllowance;
-  const taxableAmounts = sources.map((s) => {
-    const absorbed = Math.min(s.amount, paRemaining);
-    paRemaining -= absorbed;
-    return s.amount - absorbed;
-  });
-  const perSource = splitBreakdownAcrossSources(combined.breakdown, taxableAmounts);
+  // Statutory personal allowance tapered against combined taxable income.
+  const statutoryPersonalAllowance = calculatePersonalAllowance(totalTaxableIncome);
 
   let employmentIncomeTax = 0;
   let militaryPensionTax = 0;
   let employmentTaxBreakdown: TaxBreakdownBand[] = [];
   let militaryTaxBreakdown: TaxBreakdownBand[] = [];
+  let effectivePersonalAllowance = statutoryPersonalAllowance;
+  let marginalTaxRate = 0;
 
-  sources.forEach((src, i) => {
-    const { total, breakdown } = src.code
-      ? calculateTaxWithCode(src.amount, src.code, taxRegion)
-      : { total: perSource[i].reduce((s, b) => s + b.tax, 0), breakdown: perSource[i] };
-    if (src.label === 'employment') {
-      employmentIncomeTax = total;
-      employmentTaxBreakdown = breakdown;
-    } else {
-      militaryPensionTax = total;
-      militaryTaxBreakdown = breakdown;
+  const allSourcesCoded = sources.every((s) => s.code !== null);
+
+  if (!usingTaxCodes) {
+    // Default combined calculation: single PA, employment fills lower bands, military on top.
+    const combined = calculateIncomeTax(totalTaxableIncome, taxRegion, statutoryPersonalAllowance, taxYear);
+    let paRemaining = statutoryPersonalAllowance;
+    const taxableAmounts = sources.map((s) => {
+      const absorbed = Math.min(s.amount, paRemaining);
+      paRemaining -= absorbed;
+      return s.amount - absorbed;
+    });
+    const perSource = splitBreakdownAcrossSources(combined.breakdown, taxableAmounts);
+
+    sources.forEach((src, i) => {
+      const total = perSource[i].reduce((sum, b) => sum + b.tax, 0);
+      if (src.label === 'employment') {
+        employmentIncomeTax = total;
+        employmentTaxBreakdown = perSource[i];
+      } else {
+        militaryPensionTax = total;
+        militaryTaxBreakdown = perSource[i];
+      }
+    });
+
+    marginalTaxRate = getMarginalTaxRate(totalTaxableIncome, taxRegion, taxYear);
+  } else if (allSourcesCoded) {
+    // Every active source has an explicit valid tax code.
+    effectivePersonalAllowance = sources.reduce(
+      (sum, s) => sum + (s.code ? s.code.personalAllowance : 0),
+      0,
+    );
+
+    for (const src of sources) {
+      const res = calculateTaxWithCode(src.amount, src.code!, taxRegion, taxYear);
+      if (src.label === 'employment') {
+        employmentIncomeTax = res.total;
+        employmentTaxBreakdown = res.breakdown;
+      } else {
+        militaryPensionTax = res.total;
+        militaryTaxBreakdown = res.breakdown;
+      }
     }
-  });
+
+    const primaryCodedSource =
+      sources.find((s) => s.label === 'employment' && (s.amount > 0 || sources.length === 1)) ??
+      sources[sources.length - 1];
+    marginalTaxRate = getMarginalRateWithCode(
+      primaryCodedSource.amount,
+      primaryCodedSource.code!,
+      taxRegion,
+      taxYear,
+    );
+  } else {
+    // Mixed mode: one source has an explicit code and the other is codeless.
+    // The coded source runs with its code; the codeless source receives only the
+    // statutory PA not already absorbed by the coded source and stacks above any
+    // progressive band capacity already consumed by the coded source.
+    const codedSource = sources.find((s) => s.code !== null)!;
+    const codelessSource = sources.find((s) => s.code === null)!;
+    const code = codedSource.code!;
+
+    const codedResult = calculateTaxWithCode(codedSource.amount, code, taxRegion, taxYear);
+
+    const paAbsorbedByCoded = Math.min(codedSource.amount, code.personalAllowance);
+    const remainingPA = Math.max(0, statutoryPersonalAllowance - paAbsorbedByCoded);
+
+    let progressiveBandsOccupied = 0;
+    let codelessRegion = taxRegion;
+    if (!isFlatRateCode(code)) {
+      codelessRegion = getEffectiveRegion(code, taxRegion);
+      progressiveBandsOccupied =
+        code.type === 'K'
+          ? codedSource.amount + code.kAdjustment
+          : Math.max(0, codedSource.amount - code.personalAllowance);
+    }
+
+    const codelessTaxable = Math.max(0, codelessSource.amount - remainingPA);
+    const codelessResult = calculateTaxableSlice(
+      progressiveBandsOccupied,
+      codelessTaxable,
+      codelessRegion,
+      taxYear,
+    );
+
+    if (codedSource.label === 'employment') {
+      employmentIncomeTax = codedResult.total;
+      employmentTaxBreakdown = codedResult.breakdown;
+      militaryPensionTax = codelessResult.total;
+      militaryTaxBreakdown = codelessResult.breakdown;
+    } else {
+      militaryPensionTax = codedResult.total;
+      militaryTaxBreakdown = codedResult.breakdown;
+      employmentIncomeTax = codelessResult.total;
+      employmentTaxBreakdown = codelessResult.breakdown;
+    }
+
+    effectivePersonalAllowance = code.personalAllowance + remainingPA;
+
+    // Marginal rate on earning £1 more of employment income:
+    if (codedSource.label === 'employment' && isFlatRateCode(code)) {
+      marginalTaxRate = getMarginalRateWithCode(codedSource.amount, code, taxRegion, taxYear);
+    } else {
+      const topProgressiveTaxable = progressiveBandsOccupied + codelessTaxable;
+      marginalTaxRate =
+        topProgressiveTaxable > 0
+          ? getBandRateAtIncome(topProgressiveTaxable, codelessRegion, 0, taxYear)
+          : 0;
+    }
+  }
 
   const incomeTax = employmentIncomeTax + militaryPensionTax;
   const taxBreakdown: TaxBreakdownBand[] = militaryPension > 0
@@ -529,17 +760,27 @@ export function calculate(input: CalculationInput): CalculationResult {
   const niIncome = sources.filter((s) => s.niLiable).reduce((sum, s) => sum + s.amount, 0);
   const { total: nationalInsurance, breakdown: niBreakdown } = calculateNI(niIncome);
 
+  // Exact Income Tax + NI saved by the employee salary-sacrifice pension contribution.
+  let pensionTaxSaving = 0;
+  if (effectivePension > 0) {
+    const withoutPension = calculate({ ...input, pensionContribution: 0 });
+    pensionTaxSaving = Math.max(
+      0,
+      withoutPension.incomeTax + withoutPension.nationalInsurance - (incomeTax + nationalInsurance),
+    );
+  }
+
   // Post-tax deductions
   const totalPostTaxDeductions = postTaxDeductions.reduce(
     (sum, d) => sum + d.amount, 0
   );
 
   const totalDeductions = employmentIncomeTax + nationalInsurance + totalSalarySacrifice;
-  const netFromEmployment = annualSalary - totalDeductions;
+  const netFromEmployment = clampedSalary - totalDeductions;
   const netFromMilitary = militaryPension - militaryPensionTax;
   const netAnnualIncome = netFromEmployment + netFromMilitary - totalPostTaxDeductions;
 
-  const totalPensionPot = pensionContribution + employerPension;
+  const totalPensionPot = effectivePension + employerPension;
 
   // Effective tax rate: combined income tax + NI as a fraction of total taxable income
   // (income after salary sacrifice, before post-tax deductions). Measures the tax burden
@@ -549,17 +790,15 @@ export function calculate(input: CalculationInput): CalculationResult {
       ? (incomeTax + nationalInsurance) / totalTaxableIncome
       : 0;
 
-  const marginalTaxRate = getMarginalTaxRate(totalTaxableIncome, taxRegion);
-
   return {
-    grossSalary: annualSalary,
+    grossSalary: clampedSalary,
     totalSalarySacrifice,
-    pensionContribution,
-    otherSalarySacrifice: salarySacrifice,
+    pensionContribution: effectivePension,
+    otherSalarySacrifice: effectiveOtherSacrifice,
     taxableEmploymentIncome,
     militaryPension,
     totalTaxableIncome,
-    personalAllowance,
+    personalAllowance: effectivePersonalAllowance,
     incomeTax,
     nationalInsurance,
     employmentIncomeTax,
@@ -569,6 +808,7 @@ export function calculate(input: CalculationInput): CalculationResult {
 
     employerPension,
     totalPensionPot,
+    pensionTaxSaving,
 
     postTaxDeductions,
     totalPostTaxDeductions,
@@ -607,64 +847,75 @@ export interface ScenarioDiff {
 
 /**
  * Get the tax band thresholds the user could optimise down to
- * by increasing pension contributions. Only returns thresholds
- * that the user's taxable employment income currently exceeds.
+ * by increasing workplace pension contributions (salary sacrifice).
  *
- * Note: uses employment income only. Military pension income is excluded
- * because salary sacrifice cannot reduce military pension.
+ * Tax bands and the £100k PA taper apply to combined `totalTaxableIncome`
+ * (`taxableEmploymentIncome + militaryPension`), while salary sacrifice can only
+ * reduce employment income — so a threshold is reachable iff
+ * `totalTaxableIncome > threshold` and `threshold >= militaryPension`.
  */
 export function getOptimisationTargets(
   input: CalculationInput,
   result: CalculationResult,
 ): OptimisationTarget[] {
-  const taxableIncome = result.taxableEmploymentIncome;
-  const bands = input.taxRegion === 'scottish' ? SCOTTISH_TAX_BANDS : ENGLISH_TAX_BANDS;
+  const totalTaxable = result.totalTaxableIncome;
+  const minReachableTaxable = result.militaryPension;
+  const bands = getBaseTaxBands(input.taxRegion, input.taxYear ?? '2025-26');
 
   const candidates: OptimisationTarget[] = [];
 
   for (const band of bands) {
     // Skip PA (0%), Starter (19%), Basic (20%) — no meaningful tax saving from these thresholds
     if (band.rate < 0.21) continue;
-    if (band.upperBound === Infinity) continue;
-    if (taxableIncome > band.threshold) {
+    if (totalTaxable > band.threshold && band.threshold >= minReachableTaxable) {
       const label = `${band.name} (${formatCurrency(band.threshold).replace('.00', '')})`;
       candidates.push({ name: label, threshold: band.threshold });
     }
   }
 
-  // Return at most the two highest thresholds (nearest meaningful optimisation targets)
+  // Keep at most the two highest band thresholds (nearest meaningful optimisation targets)
   const targets = candidates.slice(-2);
 
-  // PA taper target
-  if (taxableIncome > PA_TAPER_THRESHOLD) {
+  // PA taper target (£100,000), if not already present and reachable via salary sacrifice
+  if (
+    totalTaxable > PA_TAPER_THRESHOLD &&
+    PA_TAPER_THRESHOLD >= minReachableTaxable &&
+    !targets.some((t) => t.threshold === PA_TAPER_THRESHOLD)
+  ) {
     targets.push({
       name: `PA Taper (${formatCurrency(PA_TAPER_THRESHOLD).replace('.00', '')})`,
       threshold: PA_TAPER_THRESHOLD,
     });
   }
 
+  targets.sort((a, b) => a.threshold - b.threshold);
   return targets;
 }
 
 /**
  * Calculate the exact annual pension contribution (salary sacrifice)
- * needed to bring taxable employment income to the target threshold.
+ * needed to bring combined taxable income (`taxableEmploymentIncome + militaryPension`)
+ * down to the target threshold.
  *
  * Returns the TOTAL pension contribution needed (not additional on top of existing).
- * Returns null if already below the threshold or if the contribution would exceed
- * available salary.
+ * Returns null if already at/below the threshold or if reaching the threshold would
+ * require sacrificing more than available employment salary (e.g. military pension alone
+ * exceeds the target threshold).
  */
 export function calculateOptimalPension(
   input: CalculationInput,
   targetThreshold: number,
 ): number | null {
-  const { annualSalary, salarySacrifice, pensionContribution } = input;
-  const currentTaxable = Math.max(0, annualSalary - salarySacrifice - pensionContribution);
-
-  if (currentTaxable <= targetThreshold) return null;
-
-  const pensionNeeded = annualSalary - salarySacrifice - targetThreshold;
+  const { annualSalary, salarySacrifice, pensionContribution, militaryPension } = input;
   const maxPension = annualSalary - salarySacrifice;
+  if (maxPension <= 0) return null;
+
+  const currentEmploymentTaxable = Math.max(0, maxPension - pensionContribution);
+  const currentTotalTaxable = currentEmploymentTaxable + militaryPension;
+
+  if (currentTotalTaxable <= targetThreshold) return null;
+
+  const pensionNeeded = maxPension + militaryPension - targetThreshold;
 
   if (pensionNeeded > maxPension || pensionNeeded < 0) return null;
 

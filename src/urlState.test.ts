@@ -128,4 +128,11 @@ describe('decodeInput — defensive parsing', () => {
     expect(decoded.militaryPension).toBe('8000');
     expect(decoded.militaryPensionTaxCode).toBe('BR');
   });
+
+  it('round-trips non-default taxYear and ignores unknown ty values', () => {
+    const encoded = encodeInput(payload({ taxYear: '2025-26' }));
+    expect(encoded.get('ty')).toBe('2526');
+    expect(decodeInput(encoded).taxYear).toBe('2025-26');
+    expect(decodeInput('ty=invalid').taxYear).toBe(DEFAULTS.taxYear);
+  });
 });

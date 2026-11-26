@@ -45,14 +45,7 @@ export function PensionSummaryCard({
 
 
 
-  const niSaving =
-    result.taxableEmploymentIncome >= 50_270
-      ? 0.02
-      : result.taxableEmploymentIncome > 12_570
-      ? 0.08
-      : 0;
-  const effectiveRate = result.effectiveTaxRate > 0 ? result.marginalTaxRate + niSaving : 0;
-  const saving = pensionContributionAnnual * effectiveRate;
+  const saving = result.pensionTaxSaving ?? 0;
 
   const finalPot = chartData.length > 0 ? chartData[chartData.length - 1].selected : pot;
 
