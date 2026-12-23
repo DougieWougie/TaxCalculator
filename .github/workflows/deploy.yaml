@@ -87,6 +87,9 @@ jobs:
 
             # The GHCR package is private; authenticate the pull with this
             # run's ephemeral GITHUB_TOKEN instead of a long-lived PAT.
+            # Log out on exit, even on failure: once this token expires, a saved
+            # login makes GHCR deny pulls by other apps sharing this user.
+            trap 'docker logout ghcr.io' EXIT
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
             # Deploy the exact image built for this commit, not whatever
