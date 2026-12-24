@@ -126,6 +126,12 @@ jobs:
               exit 1
             fi
 
+            # Record the healthy tag so later compose runs on this host (manual,
+            # or an updater) use this image instead of falling back to "latest".
+            OTHER_VARS=$(grep -v '^IMAGE_TAG=' .env 2>/dev/null || true)
+            printf '%s\n' ${OTHER_VARS:+"$OTHER_VARS"} "IMAGE_TAG=$IMAGE_TAG" > .env ||
+              echo "::warning::Could not write .env; IMAGE_TAG was not saved"
+
             # Old images keep their sha tags, so prune anything unused and
             # older than 7 days to bound disk usage while keeping a week of
             # rollback candidates.
